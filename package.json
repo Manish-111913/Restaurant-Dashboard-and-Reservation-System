@@ -1,0 +1,40 @@
+{
+  "name": "restaurant-reservations",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Restaurant dashboard and reservation system (candidate assignment)",
+  "workspaces": [
+    "packages/shared",
+    "apps/api",
+    "apps/web"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "infra:up": "docker compose up -d db mailpit && docker compose --profile test up -d db-test",
+    "infra:down": "docker compose --profile test down",
+    "build:shared": "npm run build -w @rr/shared",
+    "build": "npm run build -w @rr/shared && npm run build -w @rr/api && npm run build -w @rr/web",
+    "dev:api": "npm run build:shared && npm run dev -w @rr/api",
+    "dev:web": "npm run dev -w @rr/web",
+    "db:migrate": "npm run db:migrate -w @rr/api",
+    "db:seed": "npm run db:seed -w @rr/api",
+    "db:reset": "npm run db:reset -w @rr/api --",
+    "test": "npm run build:shared && npm run test -w @rr/api",
+    "typecheck": "npm run build:shared && npm run typecheck -w @rr/api && npm run typecheck -w @rr/web",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.3",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.75.0"
+  },
+  "type": "module"
+}

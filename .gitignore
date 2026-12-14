@@ -1,0 +1,9 @@
+node_modules/
+dist/
+coverage/
+.env
+*.log
+apps/web/e2e-results/
+apps/web/playwright-report/
+.vite/
+*.tsbuildinfo

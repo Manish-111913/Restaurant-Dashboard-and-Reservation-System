@@ -1,0 +1,8 @@
+dist
+node_modules
+coverage
+package-lock.json
+docs
+db/migrations
+apps/web/e2e-results
+apps/web/playwright-report

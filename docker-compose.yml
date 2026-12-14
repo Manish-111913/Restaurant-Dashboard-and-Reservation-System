@@ -1,0 +1,119 @@
+# One-command setup:  docker compose up --build   →  http://localhost:8080  (Mailpit inbox: http://localhost:8025)
+#   Webhook request inspector: http://localhost:8090/s/5af7f0a8-7ab1-4d2e-9c3a-5e1f00d1ab1e
+# Local development:  npm run infra:up  (starts db, mailpit and the isolated test database only)
+
+x-db-env: &db-env
+  POSTGRES_DB: ${POSTGRES_DB:-restaurant}
+  POSTGRES_USER: ${POSTGRES_USER:-restaurant}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-restaurant_dev_password}
+
+x-app-env: &app-env
+  NODE_ENV: production
+  DATABASE_URL: postgres://${POSTGRES_USER:-restaurant}:${POSTGRES_PASSWORD:-restaurant_dev_password}@db:5432/${POSTGRES_DB:-restaurant}
+  JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-local-demo-access-secret-change-me-0123456789}
+  REFRESH_TOKEN_PEPPER: ${REFRESH_TOKEN_PEPPER:-local-demo-refresh-pepper-change-me-0123456789}
+  ALLOW_INSECURE_DEMO_SECRETS: ${ALLOW_INSECURE_DEMO_SECRETS:-true}
+  APP_ORIGIN: ${APP_ORIGIN:-http://localhost:8081}
+  COOKIE_SECURE: ${COOKIE_SECURE:-false}
+  SMTP_HOST: mailpit
+  SMTP_PORT: 1025
+  RESTAURANT_TIMEZONE: Asia/Kolkata
+  RESTAURANT_CURRENCY: INR
+  # The seed registers this webhook endpoint (the request inspector below) for every event.
+  DEMO_WEBHOOK_URL: http://webhooks:8080/5af7f0a8-7ab1-4d2e-9c3a-5e1f00d1ab1e
+  # Optional: enables the Claude-written briefing on the Insights page. Never commit a key.
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  # Login/register/refresh attempts per 15 min per IP. Raise only for long E2E runs.
+  AUTH_RATE_LIMIT_MAX: ${AUTH_RATE_LIMIT_MAX:-30}
+  # First run: create the first admin at /setup with this code. Empty = a random code is printed in the app log.
+  SETUP_CODE: ${SETUP_CODE:-}
+  # Demo data (fictional restaurant, accounts and history). Default: start empty and onboard via /setup.
+  SEED_DEMO: ${SEED_DEMO:-false}
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment: *db-env
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # Bound to localhost only, for native development. Not reachable from other machines.
+    ports:
+      - '127.0.0.1:55432:5432'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Isolated test database: separate container, separate credentials, in-memory storage.
+  db-test:
+    image: postgres:17-alpine
+    profiles: ['test']
+    environment:
+      POSTGRES_DB: restaurant_test
+      POSTGRES_USER: restaurant_test
+      POSTGRES_PASSWORD: restaurant_test_password
+    tmpfs:
+      - /var/lib/postgresql/data
+    ports:
+      - '127.0.0.1:55433:5432'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U restaurant_test -d restaurant_test']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  mailpit:
+    image: axllent/mailpit:v1.21
+    ports:
+      - '127.0.0.1:8025:8025'
+      - '127.0.0.1:1025:1025'
+
+  # Webhook receiver for the demo: shows every signed request the app sends.
+  webhooks:
+    image: ghcr.io/tarampampam/webhook-tester:2
+    environment:
+      AUTO_CREATE_SESSIONS: 'true'
+    ports:
+      - '127.0.0.1:8090:8080'
+
+  migrate:
+    build: .
+    command: ['node', 'apps/api/dist/scripts/migrate.js']
+    environment: *app-env
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: 'no'
+
+  seed:
+    build: .
+    command: ['node', 'apps/api/dist/seed/run.js']
+    environment: *app-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: 'no'
+
+  app:
+    build: .
+    environment: *app-env
+    ports:
+      - '8081:8080'
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+      mailpit:
+        condition: service_started
+      webhooks:
+        condition: service_started
+    healthcheck:
+      test:
+        ['CMD', 'node', '-e', "fetch('http://localhost:8080/api/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  pgdata:

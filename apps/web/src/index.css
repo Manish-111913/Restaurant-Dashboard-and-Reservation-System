@@ -1,0 +1,55 @@
+@import 'tailwindcss';
+
+/*
+ * Saffron Table design tokens.
+ * brand  = deep teal (primary actions, navigation, positive data)
+ * accent = warm saffron orange (highlights, the second data series, calls to attention)
+ * Chart series colours were checked with a palette validator (contrast, colour-blind separation):
+ *   series-1 #0d9488, series-2 #e8590c.
+ */
+@theme {
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  --color-brand-50: #effcf9;
+  --color-brand-100: #cbf5ec;
+  --color-brand-200: #98eadb;
+  --color-brand-300: #5dd5c3;
+  --color-brand-400: #2cb9a8;
+  --color-brand-500: #0d9488;
+  --color-brand-600: #0b7d73;
+  --color-brand-700: #0e645d;
+  --color-brand-800: #11504b;
+  --color-brand-900: #12423f;
+  --color-brand-950: #052726;
+
+  --color-accent-50: #fff6ed;
+  --color-accent-100: #ffe9d3;
+  --color-accent-200: #fed0a6;
+  --color-accent-300: #fdae6e;
+  --color-accent-400: #fb8636;
+  --color-accent-500: #f56a10;
+  --color-accent-600: #e8590c;
+  --color-accent-700: #c0410c;
+
+  --color-series-1: #0d9488;
+  --color-series-2: #e8590c;
+
+  --color-canvas: #f3f5f7;
+}
+
+body {
+  @apply bg-canvas text-slate-900 antialiased;
+}
+
+/* Thin, unobtrusive scrollbars for side panels. */
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

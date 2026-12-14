@@ -1,0 +1,11 @@
+**/node_modules
+**/dist
+**/coverage
+**/*.log
+.git
+.env
+.env.*
+!.env.example
+apps/web/e2e-results
+apps/web/playwright-report
+docs/screenshots
