@@ -13,6 +13,9 @@ export interface BriefingInput {
   window: Forecast['window'];
   trend: Forecast['trend'];
   cancellationRatePercent: number;
+  noShowPercent: number | null;
+  diningMinutes: number;
+  demo: boolean;
   activeTables: number;
   activeWaiters: number;
   thresholdPercent: number;
@@ -26,6 +29,13 @@ export interface BriefingInput {
     utilizationPercent: number;
     level: string;
     waitersNeeded: number;
+    assigned: number;
+    peakTime: string;
+    peakBooked: number;
+    arrivalEstimate: number;
+    adjustment: Forecast['slots'][number]['adjustment'];
+    expectedNetSales: string;
+    salesEvidence: boolean;
     confidence: string;
   }>;
   totals: Forecast['totals'];
@@ -40,6 +50,9 @@ export function briefingInput(f: Forecast, currency: string): BriefingInput {
     window: f.window,
     trend: f.trend,
     cancellationRatePercent: f.cancellationRatePercent,
+    noShowPercent: f.noShowPercent,
+    diningMinutes: f.diningMinutes,
+    demo: f.demo,
     activeTables: f.activeTables,
     activeWaiters: f.activeWaiters,
     thresholdPercent: f.thresholdPercent,
@@ -53,6 +66,13 @@ export function briefingInput(f: Forecast, currency: string): BriefingInput {
       utilizationPercent: s.utilizationPercent,
       level: s.level,
       waitersNeeded: s.waitersNeeded,
+      assigned: s.assigned,
+      peakTime: s.peakTime,
+      peakBooked: s.peakBooked,
+      arrivalEstimate: s.arrivalEstimate,
+      adjustment: s.adjustment,
+      expectedNetSales: s.expectedNetSales,
+      salesEvidence: s.salesEvidence,
       confidence: s.confidence,
     })),
     totals: f.totals,
@@ -73,7 +93,8 @@ Rules:
   Suggest recording reservations, walk-ins and paid itemized bills. Do not recommend cuts or invent demand.
 - Otherwise use these four plain text headings on separate lines with short bullets, at most 180 words total:
   Priorities: name the busiest service, expected parties, and a risk such as cancellations or low confidence.
-  Staffing: compare waiters needed with active staff. Active staff are not a confirmed shift roster.
+  Staffing: compare waiters needed with assigned staff. Assignments are not a confirmed shift roster.
+  Flag demo or low-confidence data. Missing sales evidence means unknown sales. Peak time is a planning midpoint when peakBooked is zero.
   Kitchen prep: highlight top items and weekly quantities. If item history is empty, say so. Never invent inventory.
   Quiet shifts: suggest one small experiment for a quieter service and how to measure its effect, without promising sales.`;
 

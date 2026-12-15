@@ -311,3 +311,20 @@ export interface RestaurantIntelligence {
   panels: IntelligencePanel[];
   alerts: string[];
 }
+
+export interface ServiceEstimate {
+  adjustment: { reason: string; parties: number } | null;
+  baseline: number;
+  validationError: number | null;
+  assigned: number;
+  peakBooked: number;
+  peakTime: string;
+  arrivalEstimate: number;
+  salesEvidence: boolean;
+}
+
+export type PlanStatus = 'accepted' | 'dismissed' | 'completed' | 'open';
+export interface OutlookPlan {
+  actions: Array<{ id: string; title: string; detail: string; severity: string; status: PlanStatus }>;
+  accuracy: Array<{ week: string; predicted: number; actual: number; meanError: number; days: number }>;
+}

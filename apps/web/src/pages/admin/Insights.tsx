@@ -6,19 +6,8 @@ import { Bar, BarChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Toolt
 import { api } from '@/lib/api';
 import { formatDayShort, formatMoney, formatMoneyShort } from '@/lib/format';
 import type { Forecast, ForecastResponse, ForecastSlot, LoadLevel } from '@/lib/types';
-import { Badge, Button, Card, CardHeader, ErrorAlert, KpiCard, Loading, Meter, PageHeader, Table, Td, Tabs, cn } from '@/components/ui';
-import {
-  IconAlert,
-  IconBolt,
-  IconChart,
-  IconCheck,
-  IconInfo,
-  IconRefresh,
-  IconSparkles,
-  IconTrendUp,
-  IconUsers,
-  IconUtensils,
-} from '@/components/icons';
+import { Badge, Button, Card, CardHeader, ErrorAlert, KpiCard, Loading, PageHeader, Table, Td, Tabs, cn } from '@/components/ui';
+import { IconBolt, IconChart, IconRefresh, IconSparkles, IconTrendUp, IconUsers, IconUtensils } from '@/components/icons';
 
 const SERIES_1 = 'var(--color-series-1)';
 const SERIES_2 = 'var(--color-series-2)';
@@ -30,28 +19,40 @@ const LEVEL: Record<LoadLevel, { label: string; cell: string; tone: 'slate' | 'b
   HIGH: { label: 'High', cell: 'bg-accent-500 text-white border-accent-600', tone: 'accent' },
 };
 
-export function InsightsPage() {
-  const [view, setView] = useState<'forecast' | 'performance'>('forecast');
-  const qc = useQueryClient();
-  const q = useQuery({ queryKey: ['forecast'], queryFn: () => api<ForecastResponse>('/admin/forecast') });
-  if (q.isLoading) return <Loading label="Forecasting next week…" />;
-  if (q.error) return <ErrorAlert error={q.error} />;
-  const { forecast: f, ai } = q.data!;
-  const trendPct = f.trend.rawRatio === null ? null : (f.trend.rawRatio - 1) * 100;
-  const hasDemand = f.slots.some((s) => s.expectedParties > 0);
-  const sparse = !hasDemand && !f.trend.last28Parties && !f.trend.previous28Parties;
-  const salesKnown = Number(f.totals.expectedNetSales) > 0;
-  const peak = [...f.slots].sort((a, b) => b.utilizationPercent - a.utilizationPercent)[0];
+import { Copilot } from './Copilot';
+import { Actions, Accuracy, Kitchen, LocalFactors, Planner } from './Planner';
 
+const views = ['Weekly outlook', 'Demand', 'Staff', 'Kitchen', 'Revenue', 'AI Action Centre'];
+export function InsightsPage() {
+  const [view, setView] = useState('Weekly outlook');
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['forecast'], queryFn: () => api<ForecastResponse>('/admin/forecast'), refetchInterval: 60000 });
+  if (q.isLoading) return <Loading label="Preparing outlook..." />;
+  if (!q.data) return <ErrorAlert error={q.error} />;
+  const { forecast: f, plan, today, ai } = q.data;
+  const hasDemand = f.totals.expectedParties > 0;
+  const sparse = !hasDemand && !f.trend.last28Parties && !f.trend.previous28Parties;
+  const peak = [...f.slots].sort((a, b) => b.utilizationPercent - a.utilizationPercent || b.expectedParties - a.expectedParties)[0];
+  const gap = Math.max(0, ...f.slots.map((s) => s.waitersNeeded - s.assigned));
+  const salesKnown = Number(f.totals.expectedNetSales) > 0;
+  const partial = f.slots.some((s) => s.expectedParties && !s.salesEvidence);
+  const expected = f.slots.reduce((a, s) => a + s.arrivalEstimate, 0);
+  const weekly = view === 'Weekly outlook';
+  const demand = view === 'Demand';
+  const open = plan.actions.filter((a) => a.status === 'open' || a.status === 'accepted');
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 pb-16">
       <PageHeader
-        eyebrow="Insights"
-        title={view === 'forecast' ? "Next week's load" : 'Operations and sales'}
+        eyebrow="Saffron Intelligence"
+        title={weekly ? "Next week's load" : view}
         description={
-          view === 'forecast'
-            ? `Forecast for ${formatDayShort(f.window.from)} – ${formatDayShort(f.window.to)} · Alerts at ${f.thresholdPercent}% of table capacity`
-            : 'Review completed sales, booking patterns and upcoming assignments.'
+          weekly || demand
+            ? formatDayShort(f.window.from) +
+              ' – ' +
+              formatDayShort(f.window.to) +
+              ' · ' +
+              (f.demo ? 'Demo data · Low confidence' : !peak || !hasDemand ? 'Limited history' : peak.confidence + ' confidence at peak')
+            : undefined
         }
         action={
           <Button
@@ -63,212 +64,258 @@ export function InsightsPage() {
             }}
             loading={q.isFetching}
           >
-            <IconRefresh className="h-4 w-4" /> Recalculate
+            <IconRefresh className="h-4 w-4" />
+            Recalculate
           </Button>
         }
       />
-
-      <Tabs
-        value={view}
-        onChange={setView}
-        tabs={[
-          { value: 'forecast', label: 'Forecast' },
-          { value: 'performance', label: ai.enabled ? 'Reports & Copilot' : 'Reports' },
-        ]}
-      />
-      {view === 'performance' ? (
-        <Intelligence enabled={ai.enabled} />
-      ) : (
+      <nav aria-label="Insight sections" className="flex flex-wrap gap-1 rounded-2xl border border-slate-200 bg-white p-1.5">
+        {views.map((v) => (
+          <button
+            key={v}
+            aria-pressed={v === view}
+            onClick={() => setView(v)}
+            className={cn(
+              'grow rounded-xl px-3 py-2 text-sm font-semibold',
+              v === view ? 'bg-brand-700 text-white' : 'text-slate-600 hover:bg-brand-50',
+            )}
+          >
+            {v}
+            {v === 'AI Action Centre' && open.length > 0 ? ' (' + open.length + ')' : ''}
+          </button>
+        ))}
+      </nav>
+      {q.error && <ErrorAlert error={q.error} />}
+      {weekly && (
         <>
-          {sparse && (
-            <Card className="p-5">
-              <h2 className="font-semibold">Waiting for booking history</h2>
-              <p className="mt-1 text-sm text-slate-600">
-                No bookings for the next seven days or recorded demand in the last eight complete weeks. Today’s activity appears in
-                Reports. The forecast starts tomorrow and uses completed days for its baseline.
-              </p>
-            </Card>
-          )}
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <KpiCard
-              label="Expected parties"
-              value={sparse ? '—' : f.totals.expectedParties}
-              icon={<IconUsers className="h-5 w-5" />}
-              hint={`${f.totals.onBooks} already booked`}
-            />
-            <KpiCard
-              label="Expected guests"
-              value={sparse ? '—' : f.totals.expectedCovers}
-              icon={<IconUtensils className="h-5 w-5" />}
-              tone="accent"
-              hint={sparse ? 'Awaiting bookings' : `~${f.totals.expectedCancellations} cancellations likely`}
-            />
-            <KpiCard
-              label="Forecast net sales"
-              value={salesKnown ? formatMoneyShort(f.totals.expectedNetSales) : '—'}
-              icon={<IconChart className="h-5 w-5" />}
-              hint={salesKnown ? formatMoney(f.totals.expectedNetSales) : 'Needs demand and paid bills'}
-            />
-            <KpiCard
-              label="Demand trend"
-              value={trendPct === null ? '—' : `${trendPct >= 0 ? '+' : ''}${trendPct.toFixed(0)}%`}
-              icon={<IconTrendUp className="h-5 w-5" />}
-              tone="slate"
-              hint={`${f.trend.last28Parties} parties in the last 28 days vs ${f.trend.previous28Parties}`}
-            />
-          </div>
-
-          {ai.enabled && <BriefingCard briefing={ai.briefing} />}
-
-          {!sparse && (
-            <>
-              <div className="grid gap-6 xl:grid-cols-3 xl:items-start">
-                <Card className="xl:col-span-2">
-                  <LoadChart f={f} />
-                </Card>
-                <Card>
-                  <CardHeader title="Recommendations" />
-                  <ul className="scroll-thin space-y-3 px-5 pb-5 xl:max-h-[352px] xl:overflow-y-auto">
-                    {f.recommendations.map((r, i) => (
-                      <li key={i} className="flex gap-3 rounded-xl border border-slate-100 p-3">
-                        <span
-                          className={cn(
-                            'mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg',
-                            r.severity === 'critical'
-                              ? 'bg-accent-100 text-accent-700'
-                              : r.severity === 'warning'
-                                ? 'bg-amber-100 text-amber-700'
-                                : r.severity === 'success'
-                                  ? 'bg-emerald-100 text-emerald-700'
-                                  : 'bg-brand-50 text-brand-700',
-                          )}
-                        >
-                          {r.severity === 'critical' || r.severity === 'warning' ? (
-                            <IconAlert className="h-4 w-4" />
-                          ) : r.severity === 'success' ? (
-                            <IconCheck className="h-4 w-4" />
-                          ) : (
-                            <IconInfo className="h-4 w-4" />
-                          )}
-                        </span>
-                        <div>
-                          <p className="text-sm font-semibold text-slate-900">{r.title}</p>
-                          <p className="mt-0.5 text-sm text-slate-600">{r.detail}</p>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                </Card>
+          {sparse ? (
+            <Card className="p-6">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <p className="text-sm text-slate-500">Today's net sales</p>
+                  <p className="text-3xl font-semibold">{formatMoney(today.sales)}</p>
+                  <p className="text-sm text-slate-500">{today.bills} paid bills</p>
+                </div>
+                <div className="max-w-lg text-sm">
+                  <h2 className="mb-1 font-semibold">Your first forecast</h2>
+                  <p>New bookings appear on refresh. Today's completed sales enter the historical baseline tomorrow.</p>
+                </div>
+                <Button variant="outline" onClick={() => setView('Revenue')}>
+                  View sales
+                </Button>
               </div>
-
+            </Card>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <KpiCard
+                label="Expected guests"
+                value={f.totals.expectedCovers}
+                icon={<IconUsers className="h-5 w-5" />}
+                hint={f.totals.expectedParties + ' parties · ' + f.totals.onBooks + ' booked'}
+              />
+              <KpiCard
+                label="Forecast net sales"
+                value={salesKnown ? formatMoneyShort(f.totals.expectedNetSales) : '—'}
+                icon={<IconChart className="h-5 w-5" />}
+                hint={
+                  !salesKnown
+                    ? 'Needs paid bill history'
+                    : partial
+                      ? 'Partial · missing shift data'
+                      : formatMoney(f.totals.expectedNetSales)
+                }
+              />
+              <KpiCard
+                label="Peak table load"
+                value={peak ? peak.utilizationPercent + '%' : '—'}
+                icon={<IconTrendUp className="h-5 w-5" />}
+                hint={peak ? formatDayShort(peak.date) + ' ' + peak.shift.toLowerCase() : ''}
+              />
+              <KpiCard label="Extra waiters" value={gap} icon={<IconUtensils className="h-5 w-5" />} hint="Largest assignment gap" />
+            </div>
+          )}
+          {!sparse && (
+            <div className="grid gap-5 xl:grid-cols-3">
+              <Card className="xl:col-span-2 min-w-0">
+                <LoadChart f={f} />
+              </Card>
               <Card>
-                <CardHeader
-                  title="Service grid"
-                  description="Expected table use by service"
-                  action={
-                    hasDemand && (
-                      <ul className="flex flex-wrap gap-2 text-xs" aria-label="Load levels">
-                        {(Object.keys(LEVEL) as LoadLevel[]).map((l) => (
-                          <li key={l} className={cn('rounded-md border px-2 py-0.5', LEVEL[l].cell)}>
-                            {LEVEL[l].label}
-                          </li>
-                        ))}
-                      </ul>
-                    )
-                  }
-                />
-                <div className="overflow-x-auto px-5 pb-5">
-                  {!hasDemand ? (
-                    <p className="text-sm text-slate-600">No demand projected yet. This grid fills in as bookings and sales come in.</p>
-                  ) : (
-                    <table className="w-full min-w-[720px] border-separate border-spacing-1.5 text-sm">
-                      <thead>
-                        <tr>
-                          <th className="w-20" />
-                          {f.days.map((d) => (
-                            <th key={d.date} className="text-center text-xs font-semibold text-slate-500">
-                              {formatDayShort(d.date)}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(['LUNCH', 'DINNER'] as const).map((shift) => (
-                          <tr key={shift}>
-                            <th className="pr-2 text-left text-xs font-semibold text-slate-500">
-                              {shift === 'LUNCH' ? 'Lunch' : 'Dinner'}
-                            </th>
-                            {f.days.map((d) => {
-                              const s = f.slots.find((x) => x.date === d.date && x.shift === shift);
-                              return <td key={d.date}>{s ? <GridCell s={s} /> : null}</td>;
-                            })}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                  {peak && peak.utilizationPercent > 0 && (
-                    <p className="mt-3 text-sm text-slate-600">
-                      Busiest:{' '}
-                      <strong>
-                        {formatDayShort(peak.date)} {peak.shift.toLowerCase()}
-                      </strong>{' '}
-                      at {peak.utilizationPercent}% ({peak.expectedParties} parties, {peak.waitersNeeded} waiters needed; {f.activeWaiters}{' '}
-                      active).
-                    </p>
-                  )}
+                <CardHeader title="Recommendations" />
+                <div className="space-y-3 px-5 pb-5">
+                  {open.slice(0, 2).map((a) => (
+                    <div key={a.id} className="rounded-xl bg-slate-50 p-3 text-sm">
+                      <strong>{a.title}</strong>
+                      <p className="mt-1 text-slate-600">{a.detail}</p>
+                    </div>
+                  ))}
+                  {!open.length && <p className="text-sm">No pending actions.</p>}
+                  <Button size="sm" variant="outline" onClick={() => setView('AI Action Centre')}>
+                    Review actions
+                  </Button>
                 </div>
               </Card>
-            </>
+            </div>
           )}
-          {f.topItems.length > 0 && (
+          {hasDemand && (
             <Card>
-              <CardHeader title="Kitchen prep list" description="Expected portions next week, from the last 28 days' item mix" />
-              <ul className="space-y-3 px-5 pb-5">
-                {f.topItems.slice(0, 6).map((it) => (
-                  <li key={it.name}>
-                    <div className="mb-1 flex items-center justify-between text-sm">
-                      <span className="font-medium text-slate-800">{it.name}</span>
-                      <span className="tabular-nums text-slate-600">≈ {it.expectedQuantity}</span>
-                    </div>
-                    <Meter value={it.expectedQuantity} max={f.topItems[0]?.expectedQuantity ?? 1} label={`${it.name} expected portions`} />
-                  </li>
-                ))}
-              </ul>
+              <CardHeader
+                title="Service grid"
+                description="Expected table use by service"
+                action={
+                  hasDemand && (
+                    <ul className="flex flex-wrap gap-2 text-xs" aria-label="Load levels">
+                      {(Object.keys(LEVEL) as LoadLevel[]).map((l) => (
+                        <li key={l} className={cn('rounded-md border px-2 py-0.5', LEVEL[l].cell)}>
+                          {LEVEL[l].label}
+                        </li>
+                      ))}
+                    </ul>
+                  )
+                }
+              />
+              <div className="overflow-x-auto px-5 pb-5">
+                {!hasDemand ? (
+                  <p className="text-sm text-slate-600">No demand projected yet. This grid fills in as bookings and sales come in.</p>
+                ) : (
+                  <table className="w-full min-w-[720px] border-separate border-spacing-1.5 text-sm">
+                    <thead>
+                      <tr>
+                        <th className="w-20" />
+                        {f.days.map((d) => (
+                          <th key={d.date} className="text-center text-xs font-semibold text-slate-500">
+                            {formatDayShort(d.date)}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(['LUNCH', 'DINNER'] as const).map((shift) => (
+                        <tr key={shift}>
+                          <th className="pr-2 text-left text-xs font-semibold text-slate-500">{shift === 'LUNCH' ? 'Lunch' : 'Dinner'}</th>
+                          {f.days.map((d) => {
+                            const s = f.slots.find((x) => x.date === d.date && x.shift === shift);
+                            return <td key={d.date}>{s ? <GridCell s={s} /> : null}</td>;
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                {peak && peak.utilizationPercent > 0 && (
+                  <p className="mt-3 text-sm text-slate-600">
+                    Busiest:{' '}
+                    <strong>
+                      {formatDayShort(peak.date)} {peak.shift.toLowerCase()}
+                    </strong>{' '}
+                    at {peak.utilizationPercent}% ({peak.expectedParties} parties, {peak.waitersNeeded} waiters needed, {peak.assigned}{' '}
+                    assigned).
+                  </p>
+                )}
+              </div>
             </Card>
           )}
-          <Card>
-            <details>
-              <summary className="cursor-pointer px-5 py-4 text-sm font-semibold text-slate-700">How the forecast works</summary>
-              <ul className="space-y-2 px-5 pb-5 text-sm text-slate-600">
-                {f.method.map((m) => (
-                  <li key={m} className="flex gap-2">
-                    <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand-500" />
-                    {m}
-                  </li>
-                ))}
-                <li className="flex gap-2">
-                  <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand-500" />
-                  Cancellation rate over 8 weeks: {f.cancellationRatePercent}%. {f.activeTables} active tables, {f.turns.LUNCH} lunch and{' '}
-                  {f.turns.DINNER} dinner turns.
-                </li>
-              </ul>
-            </details>
-            <div className="border-t border-slate-100 px-5 py-3 text-sm">
-              <Link
-                to="/admin/settings/automations"
-                className="inline-flex items-center gap-1.5 font-medium text-brand-700 hover:underline"
-              >
-                <IconBolt className="h-4 w-4" /> High-load alert settings
-              </Link>
-            </div>
-          </Card>
+          {ai.enabled && !sparse && <BriefingCard briefing={ai.briefing} />}
         </>
       )}
+      {demand && (
+        <>
+          <Card>
+            <CardHeader
+              title="Service estimates"
+              description={
+                'Planning for ' +
+                f.totals.expectedParties +
+                ' parties · ' +
+                expected +
+                ' estimated arrivals after historical losses. Bookings stay protected.'
+              }
+            />
+            <div className="overflow-auto px-4 pb-4">
+              <Table head={['Service', 'Baseline', 'Booked', 'Walk-ins', 'Load', 'Peak bookings', 'Weeks', 'Error¹', 'Confidence']}>
+                {f.slots.map((s) => (
+                  <tr key={s.date + s.shift}>
+                    <Td>
+                      {formatDayShort(s.date)} {s.shift.toLowerCase()}
+                    </Td>
+                    <Td>{s.historyWeeks ? s.baseline : '—'}</Td>
+                    <Td>{s.onBooks}</Td>
+                    <Td>{s.expectedWalkIns}</Td>
+                    <Td>{s.utilizationPercent}%</Td>
+                    <Td>{s.peakBooked ? s.peakBooked + ' at ' + s.peakTime : '—'}</Td>
+                    <Td>{s.historyWeeks}</Td>
+                    <Td>{s.validationError ?? '—'}</Td>
+                    <Td>{s.confidence}</Td>
+                  </tr>
+                ))}
+              </Table>
+            </div>
+            <p className="px-5 pb-4 text-xs text-slate-500">
+              ¹ Average error in parties when testing earlier weeks against the following week. Attendance estimates use cancellation and
+              no-show rates separately once each has ten observations.
+            </p>
+          </Card>
+          <LocalFactors f={f} />
+          <Accuracy plan={plan} />
+          <Intelligence key="demand" sections={['attendance', 'guests']} />
+          <details className="rounded-xl bg-white p-4 text-sm">
+            <summary className="cursor-pointer">Forecast inputs</summary>
+            <ul className="mt-3 list-disc space-y-1 pl-5">
+              {f.method.map((m) => (
+                <li key={m}>{m}</li>
+              ))}
+            </ul>
+            <p className="mt-2">
+              {f.durationSamples} completed dining times · {f.diningMinutes} minutes per turn (
+              {f.durationSamples >= 10 ? 'historical median' : 'configured duration'}) · {f.cancellationRatePercent}% cancelled ·{' '}
+              {f.noShowPercent === null ? 'no recorded outcomes' : f.noShowPercent + '% no-shows'}
+            </p>
+          </details>
+        </>
+      )}
+      {view === 'Staff' && (
+        <>
+          <Planner f={f} />
+          <Card>
+            <CardHeader
+              title="Coverage by service"
+              description="Assignment counts at the busiest booked time, or the service midpoint when unbooked."
+            />
+            <Table head={['Day', 'Service', 'Time', 'Assigned', 'Required', 'Gap']}>
+              {f.slots.map((s) => (
+                <tr key={s.date + s.shift}>
+                  <Td>{formatDayShort(s.date)}</Td>
+                  <Td>{s.shift}</Td>
+                  <Td>{s.peakTime}</Td>
+                  <Td>{s.assigned}</Td>
+                  <Td>{s.waitersNeeded}</Td>
+                  <Td>{Math.max(0, s.waitersNeeded - s.assigned)}</Td>
+                </tr>
+              ))}
+            </Table>
+          </Card>
+          <Intelligence key="staff" sections={['staff', 'tables']} />
+        </>
+      )}
+      {view === 'Kitchen' && (
+        <>
+          {f.trend.last28Parties > 0 && f.topItems.length > 0 && <Kitchen f={f} />}
+          <Intelligence key="menu" sections={['menu']} />
+        </>
+      )}
+      {view === 'Revenue' && <Intelligence key="sales" sections={['sales', 'days']} />}
+      {view === 'AI Action Centre' && (
+        <>
+          <Actions plan={plan} />
+          <Link to="/admin/settings/automations" className="inline-flex items-center gap-2 text-sm font-semibold text-brand-700">
+            <IconBolt className="h-4 w-4" />
+            High-load alert settings
+          </Link>
+        </>
+      )}
+      {ai.enabled && <Copilot />}
     </div>
   );
 }
-
 function GridCell({ s }: { s: ForecastSlot }) {
   const l = LEVEL[s.level];
   return (
@@ -308,7 +355,7 @@ function LoadChart({ f }: { f: Forecast }) {
         description={
           view === 'history'
             ? 'Actual (reservations + walk-ins) then forecast'
-            : `Percentage of table-turns used; dashed line = ${f.thresholdPercent}% alert threshold`
+            : `Estimated table load · dashed line at ${f.thresholdPercent}% alert threshold`
         }
         action={
           <Tabs
@@ -411,7 +458,7 @@ function LoadChart({ f }: { f: Forecast }) {
                     </Badge>
                   </Td>
                   <Td className="tabular-nums">{s.waitersNeeded}</Td>
-                  <Td className="tabular-nums">{formatMoney(s.expectedNetSales)}</Td>
+                  <Td className="tabular-nums">{s.salesEvidence ? formatMoney(s.expectedNetSales) : '—'}</Td>
                   <Td>{s.confidence}</Td>
                 </tr>
               ))}
@@ -462,13 +509,6 @@ function BriefingCard({ briefing }: { briefing: ForecastResponse['ai']['briefing
           })}
         </div>
       )}
-      <details className="px-5 py-3 text-xs text-slate-500">
-        <summary className="cursor-pointer">What does Gemini receive?</summary>
-        <p className="mt-2">
-          Only forecast summaries, sales totals and menu items are shared when you generate a briefing. Guest names and contact details stay
-          private.
-        </p>
-      </details>
     </Card>
   );
 }

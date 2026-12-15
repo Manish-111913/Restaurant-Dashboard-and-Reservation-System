@@ -352,13 +352,21 @@ How runs work:
 2. **Trend:** parties in the last 28 days against the 28 before, capped at 0.8–1.25.
 3. **Floor:** the forecast never falls below what is already booked.
 4. **Walk-ins:** estimated from bills without a reservation.
-5. **Capacity:** active tables × table turns per service. Each service is rated Quiet, Normal, Busy or High; High starts at the alert threshold.
-6. **Waiters needed:** one waiter per 4 tables seated at the same time.
+5. Peak load compares simultaneous booked tables with forecast parties per turn and uses the higher estimate. After ten completed visits, the model estimates turns using median dining time bounded to 30–240 minutes. Otherwise it uses the configured duration.
+6. Staffing assumes one waiter per four occupied tables. Coverage uses assignments at the busiest booked time or the service midpoint. Check actual shifts before scheduling.
 7. **Outputs:** expected guests and sales, a confidence level, rule-based recommendations and a kitchen prep list from the last 28 days' dish mix.
 
 **Insights and restaurant performance**
 
-Open **Admin → Insights → Reports** (shown as **Reports & Copilot** when Gemini is enabled). Today and yesterday appear separately from the two consecutive 28-day periods. All dates use restaurant time.
+Open **Admin → Insights**. The outlook refreshes every minute while open. Choose **Demand** to review booking history, attendance, guests and forecast errors. Choose **Staff** to simulate changes or inspect table use. **Kitchen** includes per-service estimates. **Revenue** shows today and yesterday separately from two consecutive 28-day periods. All dates use restaurant time.
+
+Under Demand, an administrator can enter one signed walk-in adjustment per service for local events, holidays, festivals or weather. These are manual estimates. Saving zero clears one. Staffing simulations are temporary and do not change the shared outlook.
+
+**AI Action Centre** stores the team’s status for each recommendation in the current outlook. A changed forecast window or revised recommendation starts a new item. Accepting an item does not message guests or change bookings.
+
+Confidence uses sample coverage and rolling baseline errors. Demo data, adjusted services and sparse observations receive low confidence. Attendance estimates apply historical cancellation and explicitly recorded no-show rates to booked parties once each sample reaches ten. The planning count still protects all bookings.
+
+The scheduler records the first forecast each restaurant day it runs. Weekly accuracy compares matching seven-day-ahead estimates with recorded parties, excluding missed snapshots. A sleeping service may miss days. The Docker startup command applies pending migrations before starting the API. For native deployments run `npm run db:migrate` first.
 
 - Revenue breaks the change in paid subtotals into bill volume at the previous average and the remaining change in average spend. Weekdays compares each completed day with the same day one week earlier.
 - Menu shows quantities, sales share, changes in portions, and dishes paired on at least two paid bills. These are sales figures. Calculating profit would require cost data.
@@ -370,7 +378,7 @@ The seven-day forecast starts tomorrow and uses completed days for history. Same
 
 **Optional Gemini features**
 
-The admin-only copilot sends your question, forecast, review flags and up to 20 rows per summary to Gemini. Staff names are replaced by row numbers. Keep personal data out of questions and menu or table labels. Gemini has no database credentials or SQL execution access. Check generated answers against the reports. The daily briefing shortcut runs on demand. The scheduled digest still uses local calculations.
+Use the bottom-left chat button on Insights. The admin-only copilot sends your question, up to four previous exchanges, the forecast, review flags and up to 20 rows per summary to Gemini. Staff names are replaced by row numbers. Keep personal data out of questions and menu or table labels. Gemini has no database credentials or SQL execution access. Check generated answers against the reports. The daily briefing shortcut runs on demand. The scheduled digest still uses local calculations.
 
 The weekly briefing works separately.
 

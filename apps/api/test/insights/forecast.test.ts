@@ -5,6 +5,7 @@ import { bearer, loginAs, makeTestApp } from '../helpers/app.js';
 import { createUser, insertReservation, local, standardFixture, TZ } from '../helpers/fixtures.js';
 import { levelFor, turnsFor } from '../../src/modules/insights/forecast.js';
 import { runFlow } from '../../src/modules/automation/flows.js';
+import { capture, planFor } from '../../src/modules/insights/plan.js';
 import type { BriefingInput } from '../../src/modules/insights/briefing.js';
 
 const briefings: BriefingInput[] = [];
@@ -67,6 +68,45 @@ const slot = (fc: { slots: Array<{ date: string; shift: string }> }, date: strin
   fc.slots.find((s) => s.date === date && s.shift === shift) as Record<string, unknown>;
 
 describe('forecast model', () => {
+  it('applies local factors to the selected service only and removes them on zero', async () => {
+    const adjust = (parties: number) =>
+      request(ctx.app)
+        .put('/api/admin/forecast/adjustment')
+        .set(bearer(admin))
+        .send({ date: '2026-12-18', shift: 'DINNER', reason: 'Festival', parties });
+    await adjust(101).expect(400);
+    await adjust(5).expect(200);
+    const fc = await getForecast();
+    expect(slot(fc, '2026-12-18', 'DINNER')).toMatchObject({ expectedWalkIns: 5, confidence: 'low' });
+    expect(fc.totals.expectedParties).toBe(5);
+    await adjust(0).expect(200);
+    expect((await getForecast()).totals.expectedParties).toBe(0);
+  });
+  it('keeps the first seven-day estimate and compares it only after service ends', async () => {
+    const fc = await getForecast();
+    fc.days[6].expectedParties = 4;
+    await capture(ctx.pool, fc);
+    fc.days[6].expectedParties = 9;
+    await capture(ctx.pool, fc);
+    expect((await planFor(ctx.pool, fc)).accuracy).toEqual([]);
+    ctx.clock.now = local('2026-12-22T12:00');
+    const later = await getForecast();
+    expect((await planFor(ctx.pool, later)).accuracy).toEqual([{ week: '2026-12-21', predicted: 4, actual: 0, days: 1, meanError: 4 }]);
+  });
+
+  it('limits action tracking to admins and persists changes without sending reminders', async () => {
+    await buildHistory();
+    const get = () => request(ctx.app).get('/api/admin/forecast').set(bearer(admin)).expect(200);
+    const id = (await get()).body.plan.actions[0].id;
+    const url = '/api/admin/forecast/actions/' + id;
+    const waiter = await loginAs(ctx.app, f.waiter1.email);
+    await request(ctx.app).patch(url).set(bearer(waiter)).send({ status: 'accepted' }).expect(403);
+    for (const status of ['accepted', 'completed', 'dismissed', 'open']) {
+      await request(ctx.app).patch(url).set(bearer(admin)).send({ status }).expect(200);
+      expect((await get()).body.plan.actions[0].status).toBe(status);
+    }
+    expect((await ctx.pool.query('SELECT * FROM notifications')).rowCount).toBe(0);
+  });
   it('includes paid walk-ins without any reservations and reports sales without guest data', async () => {
     ctx.clock.now = local('2026-12-11T20:00');
     const created = await request(ctx.app)
@@ -159,8 +199,10 @@ describe('forecast model', () => {
       onBooks: 6,
       onBooksCovers: 18,
       expectedReservations: 6,
-      utilizationPercent: 67,
-      level: 'BUSY',
+      peakBooked: 3,
+      peakTime: '16:00',
+      utilizationPercent: 100,
+      level: 'HIGH',
     });
   });
 

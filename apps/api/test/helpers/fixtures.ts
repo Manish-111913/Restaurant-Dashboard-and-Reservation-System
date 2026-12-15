@@ -9,6 +9,9 @@ let cachedHash: Promise<string> | undefined;
 const passwordHash = () => (cachedHash ??= argon2.hash(PASSWORD, { type: argon2.argon2id }));
 
 const ALL_TABLES = [
+  'forecast_snapshots',
+  'forecast_adjustments',
+  'insight_actions',
   'ai_briefings',
   'automation_actions',
   'automation_runs',

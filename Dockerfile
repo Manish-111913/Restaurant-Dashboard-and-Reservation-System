@@ -33,4 +33,4 @@ COPY --from=build /app/apps/web/dist apps/web/dist
 COPY db/migrations db/migrations
 USER node
 EXPOSE 8080
-CMD ["node", "apps/api/dist/server.js"]
+CMD ["sh", "-c", "node apps/api/dist/scripts/migrate.js && exec node apps/api/dist/server.js"]

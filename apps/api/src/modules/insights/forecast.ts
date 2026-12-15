@@ -1,5 +1,5 @@
 import { DateTime } from 'luxon';
-import { DINNER_STARTS_AT, type Shift } from '@rr/shared';
+import { DINNER_STARTS_AT, type Shift, type ServiceEstimate } from '@rr/shared';
 import type { Queryable } from '../../db/pool.js';
 import type { RestaurantSettings } from '../settings.js';
 
@@ -26,7 +26,7 @@ export const TABLES_PER_WAITER = 4;
 
 export type LoadLevel = 'QUIET' | 'NORMAL' | 'BUSY' | 'HIGH';
 
-export interface ForecastSlot {
+export interface ForecastSlot extends ServiceEstimate {
   date: string;
   weekday: string;
   shift: Shift;
@@ -52,6 +52,10 @@ export interface Recommendation {
 }
 
 export interface Forecast {
+  diningMinutes: number;
+  durationSamples: number;
+  noShowPercent: number | null;
+  demo: boolean;
   generatedAt: string;
   method: string[];
   window: { from: string; to: string; days: number };
@@ -174,7 +178,37 @@ export async function computeForecast(
   const firstData = [...resRows.rows, ...walkRows.rows].reduce((first, row) => (row.d < first ? row.d : first), today.toISODate()!);
   const activeTables = counts.rows[0]?.tables ?? 0;
   const activeWaiters = counts.rows[0]?.waiters ?? 0;
-  const turns = turnsFor(settings);
+  const {
+    rows: [stats],
+  } = await db.query<{ minutes: number | null; samples: number; missed: number; arrived: number; demo: boolean }>(
+    `
+    SELECT round(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM left_at-seated_at)/60)
+      FILTER (WHERE left_at > seated_at))::int AS minutes,
+      count(*) FILTER (WHERE left_at > seated_at)::int AS samples,
+      count(no_show_at)::int missed, count(seated_at)::int arrived,
+      EXISTS(SELECT 1 FROM seed_runs) demo
+    FROM reservations WHERE starts_at >= $1 AND starts_at < $2`,
+    [histStart.toJSDate(), today.toJSDate()],
+  );
+  const durationSamples = stats!.samples;
+  const diningMinutes = durationSamples >= 10 ? Math.max(30, Math.min(240, stats!.minutes!)) : duration;
+  const turns = turnsFor({ ...settings, defaultDurationMinutes: diningMinutes });
+  const outcomes = stats!.missed + stats!.arrived;
+  const noShowPercent = outcomes ? round1((100 * stats!.missed) / outcomes) : null;
+  const attendanceFactor = (totalHist >= 10 ? 1 - cancelled / totalHist : 1) * (outcomes >= 10 ? 1 - stats!.missed / outcomes : 1);
+  const { rows: bookings } = await db.query<{ starts_at: Date; ends_at: Date }>(
+    `
+    SELECT starts_at,ends_at FROM reservations WHERE status='CONFIRMED' AND no_show_at IS NULL
+    AND starts_at < $2 AND ends_at > $1 ORDER BY starts_at`,
+    [firstDay.toJSDate(), endDay.toJSDate()],
+  );
+  const { rows: assignments } = await db.query<{ waiter_id: number; effective_from: Date; effective_to: Date | null }>(
+    `
+    SELECT w.waiter_id,w.effective_from,w.effective_to FROM waiter_assignments w
+    JOIN users u ON u.id=w.waiter_id AND u.is_active JOIN dining_tables t ON t.id=w.table_id AND t.is_active
+    WHERE w.effective_from < $2 AND (w.effective_to IS NULL OR w.effective_to > $1)`,
+    [firstDay.toJSDate(), endDay.toJSDate()],
+  );
 
   const partiesOn = (date: string) =>
     (['LUNCH', 'DINNER'] as const).reduce((sum, s) => sum + (confirmed.get(key(date, s))?.n ?? 0) + (walkIns.get(key(date, s)) ?? 0), 0);
@@ -210,6 +244,10 @@ export async function computeForecast(
 
   // ---- Forecast each day × shift ----
   const slots: ForecastSlot[] = [];
+  const { rows: adjustments } = await db.query<{ service_day: string; shift: Shift; reason: string; parties: number }>(
+    'SELECT service_day,shift,reason,parties FROM forecast_adjustments WHERE service_day >= $1 AND service_day < $2',
+    [firstDay.toISODate(), endDay.toISODate()],
+  );
   for (let i = 0; i < days; i++) {
     const day = firstDay.plus({ days: i });
     const date = day.toISODate()!;
@@ -219,6 +257,7 @@ export async function computeForecast(
       let wWalk = 0;
       let wSum = 0;
       let weeks = 0;
+      const observed: number[] = [];
       for (let k = 1; k <= HISTORY_WEEKS; k++) {
         const past = day.minus({ weeks: k }).toISODate()!;
         if (past >= today.toISODate()! || past < firstData) continue;
@@ -227,21 +266,58 @@ export async function computeForecast(
         wWalk += weight * (walkIns.get(key(past, shift)) ?? 0);
         wSum += weight;
         weeks++;
+        observed.unshift((confirmed.get(key(past, shift))?.n ?? 0) + (walkIns.get(key(past, shift)) ?? 0));
       }
       const baseRes = wSum ? wRes / wSum : 0;
       const baseWalk = wSum ? wWalk / wSum : 0;
       const booked = confirmed.get(key(date, shift)) ?? { n: 0, covers: 0 };
       const expectedReservations = Math.max(booked.n, Math.round(baseRes * trend));
-      const expectedWalkIns = Math.round(baseWalk * trend);
+      const adjustment = adjustments.find((a) => a.service_day === date && a.shift === shift);
+      const expectedWalkIns = Math.max(0, Math.round(baseWalk * trend) + (adjustment?.parties ?? 0));
       const expectedParties = expectedReservations + expectedWalkIns;
       const capacity = activeTables * turns[shift];
-      const utilizationPercent = capacity ? Math.round((expectedParties / capacity) * 100) : 0;
+      // Estimate concurrent load separately from total table turns. Endpoints are half-open.
+      const open = minutesOf(settings.openingTime),
+        close = minutesOf(settings.closingTime),
+        split = minutesOf(DINNER_STARTS_AT);
+      const start = day.plus({ minutes: shift === 'LUNCH' ? open : Math.max(split, open) });
+      const end = day.plus({ minutes: shift === 'LUNCH' ? Math.min(split, close) : close });
+      let peakAt = start.plus({ minutes: Math.floor(end.diff(start, 'minutes').minutes / 2) });
+      let peakBooked = 0;
+      const overlap = bookings.filter((b) => +b.starts_at < +end && +b.ends_at > +start);
+      const ends = overlap.map((b) => +b.ends_at).sort((a, b) => a - b);
+      let left = 0;
+      for (const [index, b] of overlap.entries()) {
+        const instant = Math.max(+start, +b.starts_at);
+        while (left < ends.length && ends[left]! <= instant) left++;
+        if (index + 1 - left > peakBooked) {
+          peakBooked = index + 1 - left;
+          peakAt = DateTime.fromMillis(instant, { zone });
+        }
+      }
+      const assigned = new Set(
+        assignments.filter((a) => +a.effective_from <= +peakAt && (!a.effective_to || +a.effective_to > +peakAt)).map((a) => a.waiter_id),
+      ).size;
+      const occupied = Math.max(peakBooked, expectedParties / turns[shift]);
+      const utilizationPercent = activeTables ? Math.round((occupied / activeTables) * 100) : 0;
+      // Rolling one-week holdouts test the baseline without using future observations.
+      const errors = observed.slice(2).map((actual, i) => {
+        const past = observed.slice(0, i + 2);
+        const prediction =
+          past.reduce((n, v, j) => n + v * (8 - past.length + j + 1), 0) / past.reduce((n, _, j) => n + 8 - past.length + j + 1, 0);
+        return Math.abs(actual - prediction);
+      });
+      const validationError = errors.length ? round1(errors.reduce((a, b) => a + b, 0) / errors.length) : null;
+      const baseline = round1(baseRes + baseWalk);
+      const limited =
+        !!adjustment || stats!.demo || observed.filter((n) => n > 0).length < 3 || validationError === null || validationError > baseline;
       const extraParties = expectedParties - booked.n;
       slots.push({
         date,
         weekday: day.toFormat('cccc'),
         shift,
         onBooks: booked.n,
+        adjustment: adjustment ? { reason: adjustment.reason, parties: adjustment.parties } : null,
         onBooksCovers: booked.covers,
         expectedReservations,
         expectedWalkIns,
@@ -251,9 +327,16 @@ export async function computeForecast(
         utilizationPercent,
         level: levelFor(utilizationPercent, thresholdPercent),
         expectedNetSales: (expectedParties * avgCheck[shift]).toFixed(2),
-        waitersNeeded: expectedParties ? Math.max(1, Math.ceil(expectedParties / turns[shift] / TABLES_PER_WAITER)) : 0,
+        baseline,
+        validationError,
+        assigned,
+        peakBooked,
+        peakTime: peakAt.toFormat('HH:mm'),
+        arrivalEstimate: Math.max(expectedReservations - booked.n, 0) + Math.round(booked.n * attendanceFactor) + expectedWalkIns,
+        salesEvidence: avgCheck[shift] > 0,
+        waitersNeeded: Math.ceil(occupied / TABLES_PER_WAITER),
         historyWeeks: weeks,
-        confidence: weeks >= 6 ? 'high' : weeks >= 3 ? 'medium' : 'low',
+        confidence: limited ? 'low' : weeks >= 6 && validationError <= baseline * 0.25 ? 'high' : 'medium',
       });
     }
   }
@@ -294,11 +377,15 @@ export async function computeForecast(
 
   return {
     generatedAt: DateTime.fromJSDate(opts.now, { zone }).toISO()!,
+    diningMinutes,
+    durationSamples,
+    noShowPercent,
+    demo: stats!.demo,
     method: [
       `Baseline: weighted average of the same weekday and shift over the last ${HISTORY_WEEKS} weeks (recent weeks weigh more).`,
       `Trend: parties in the last ${TREND_DAYS} days vs the ${TREND_DAYS} days before, clamped to ${TREND_CLAMP[0]}–${TREND_CLAMP[1]}.`,
       'Reservations never fall below what is already booked; walk-ins come from bills without a reservation.',
-      `Capacity: active tables × table turns per shift (${duration}-minute sittings). Lunch starts before ${DINNER_STARTS_AT}, dinner from ${DINNER_STARTS_AT}.`,
+      `Load uses the higher of overlapping bookings and projected tables per turn (${diningMinutes}-minute sittings). Dinner starts at ${DINNER_STARTS_AT}.`,
       `Staffing: one waiter per ${TABLES_PER_WAITER} tables seated at the same time.`,
     ],
     window: { from: firstDay.toISODate()!, to: endDay.minus({ days: 1 }).toISODate()!, days },
@@ -347,13 +434,28 @@ export function recommend(f: {
         `Roster ${s.waitersNeeded} waiter${s.waitersNeeded === 1 ? '' : 's'}, stagger seatings and keep walk-in waiting times visible.`,
     });
   }
-  const short = f.slots.filter((s) => s.waitersNeeded > f.activeWaiters);
-  if (short.length) {
+  const short = f.slots.filter((s) => s.waitersNeeded > s.assigned);
+  for (const s of short) {
     out.push({
       severity: 'warning',
-      title: `Staffing gap in ${short.length} service${short.length === 1 ? '' : 's'}`,
-      detail: `Peak needs ${Math.max(...short.map((s) => s.waitersNeeded))} waiters but only ${f.activeWaiters} are active. Add cover or limit bookings.`,
+      title: `Check cover for ${shortDay(s.date)} ${shiftName(s.shift)}`,
+      detail: `At ${s.peakTime}, ${s.assigned} assigned versus ${s.waitersNeeded} needed. Confirm availability and arrange cover for ${s.waitersNeeded - s.assigned} more before accepting extra bookings.`,
     });
+  }
+  const peak = high[0];
+  if (peak) {
+    const when = shortDay(peak.date) + ' ' + shiftName(peak.shift);
+    out.push({
+      severity: 'warning',
+      title: 'Protect capacity on ' + when,
+      detail: `Offer earlier or later arrivals${peak.peakBooked ? ' around ' + peak.peakTime : ''}. Match small parties to the smallest suitable table to keep larger tables available.`,
+    });
+    if (peak.onBooks)
+      out.push({
+        severity: 'info',
+        title: 'Confirm bookings for ' + when,
+        detail: `Check reminders for ${peak.onBooks} confirmed parties. Offer released slots to walk-ins only after a cancellation.`,
+      });
   }
   const busy = f.slots.filter((s) => s.level === 'BUSY');
   if (!high.length && busy.length) {
@@ -372,12 +474,12 @@ export function recommend(f: {
       detail: 'Record bookings and walk-ins, then close paid bills with menu items to improve the forecast and kitchen prep estimates.',
     });
   }
-  const quietLunches = f.slots.filter((s) => hasDemand && s.shift === 'LUNCH' && s.level === 'QUIET');
+  const quietLunches = f.slots.filter((s) => hasDemand && s.historyWeeks >= 3 && s.shift === 'LUNCH' && s.level === 'QUIET');
   if (quietLunches.length >= 2) {
     out.push({
       severity: 'info',
       title: `${quietLunches.length} quiet lunches ahead`,
-      detail: `${quietLunches.map((s) => DateTime.fromISO(s.date).toFormat('ccc')).join(', ')} lunch are under 25% of capacity: consider a set-lunch offer or a lighter roster.`,
+      detail: `Test a lunch offer on ${quietLunches.map((s) => DateTime.fromISO(s.date).toFormat('ccc')).join(', ')}. Load is under 25%. Compare paid bills against the previous week.`,
     });
   }
   if (f.rawRatio !== null && Math.abs(f.rawRatio - 1) >= 0.05) {

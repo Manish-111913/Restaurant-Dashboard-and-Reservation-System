@@ -138,7 +138,7 @@ async function dailyDigest(ctx: FlowContext, cfg: { sendAt: string }): Promise<F
     `Yesterday (${yesterday.toFormat('ccc d LLL')}): net sales ${inr(s.net, config.currency)} from ${s.paid} paid bills${s.voided ? `, ${s.voided} voided` : ''}.`,
     `Open bills: ${o.n} unpaid worth ${inr(o.value, config.currency)}.`,
     `Today: ${b.n} reservations (${b.covers} guests): ${b.lunch} at lunch, ${b.n - b.lunch} at dinner.`,
-    peak
+    peak && peak.expectedParties > 0
       ? `Busiest service this week: ${DateTime.fromISO(peak.date).toFormat('ccc d LLL')} ${peak.shift.toLowerCase()} at ${peak.utilizationPercent}% of capacity (~${peak.expectedParties} parties).`
       : '',
   ]
@@ -174,7 +174,7 @@ async function highLoadAlert(ctx: FlowContext, cfg: { utilizationPercent: number
   }
   const lines = fresh.map(
     (s) =>
-      `${DateTime.fromISO(s.date).toFormat('ccc d LLL')} ${s.shift.toLowerCase()}: ${s.utilizationPercent}% of capacity, ~${s.expectedParties} parties (${s.onBooks} booked), ${s.waitersNeeded} waiters needed.`,
+      `${DateTime.fromISO(s.date).toFormat('ccc d LLL')} ${s.shift.toLowerCase()}: ${s.utilizationPercent}% of capacity, ~${s.expectedParties} parties (${s.onBooks} booked), ${s.waitersNeeded} waiters needed, ${s.assigned} assigned at ${s.peakTime}. Check cover and stagger arrivals.`,
   );
   await notifyAdmins(ctx.c, {
     eventType: 'HIGH_LOAD_ALERT',

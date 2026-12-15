@@ -260,7 +260,8 @@ export interface Floor {
 }
 
 export type LoadLevel = 'QUIET' | 'NORMAL' | 'BUSY' | 'HIGH';
-export interface ForecastSlot {
+import type { ServiceEstimate, OutlookPlan } from '@rr/shared';
+export interface ForecastSlot extends ServiceEstimate {
   date: string;
   weekday: string;
   shift: 'LUNCH' | 'DINNER';
@@ -279,6 +280,10 @@ export interface ForecastSlot {
   confidence: 'low' | 'medium' | 'high';
 }
 export interface Forecast {
+  diningMinutes: number;
+  durationSamples: number;
+  noShowPercent: number | null;
+  demo: boolean;
   generatedAt: string;
   method: string[];
   window: { from: string; to: string; days: number };
@@ -311,6 +316,8 @@ export interface Briefing {
   cached: boolean;
 }
 export interface ForecastResponse {
+  today: { bills: number; sales: string };
+  plan: OutlookPlan;
   forecast: Forecast;
   ai: { enabled: boolean; model: string; briefing: Briefing | null };
 }

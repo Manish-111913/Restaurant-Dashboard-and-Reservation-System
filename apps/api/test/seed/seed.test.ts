@@ -67,7 +67,8 @@ describe('insights seed (demo-v2)', () => {
     const admin = await loginAs(ctx.app, 'admin@saffron-table.test', DEMO_PASSWORDS.admin);
     const { forecast } = (await request(ctx.app).get('/api/admin/forecast').set(bearer(admin))).body;
     expect(forecast.trend.ratio).toBeGreaterThan(1);
-    expect(forecast.slots.every((s: { confidence: string }) => s.confidence === 'high')).toBe(true);
+    expect(forecast.demo).toBe(true);
+    expect(forecast.slots.every((s: { confidence: string }) => s.confidence === 'low')).toBe(true);
     // Saturday 19 Dec 2026 dinner is nearly full on the books.
     const sat = forecast.slots.find((s: { date: string; shift: string }) => s.date === '2026-12-19' && s.shift === 'DINNER');
     expect(sat.level).toBe('HIGH');
