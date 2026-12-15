@@ -1,7 +1,7 @@
 import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { bearer, loginAs, makeTestApp } from '../helpers/app.js';
-import { insertReservation, local, standardFixture } from '../helpers/fixtures.js';
+import { createUser, insertReservation, local, resetDb, standardFixture } from '../helpers/fixtures.js';
 import { runFlow } from '../../src/modules/automation/flows.js';
 
 const ctx = makeTestApp();
@@ -111,6 +111,17 @@ describe('guest reminder flow', () => {
 });
 
 describe('daily digest flow', () => {
+  it('skips before first admin setup and sends once after setup on the same day', async () => {
+    await resetDb(ctx.pool);
+    const digest = () => runFlow(ctx.deps, 'DAILY_DIGEST', 'SCHEDULE');
+    expect(await digest()).toMatchObject({ status: 'SKIPPED', actions: 0 });
+    expect(await count('SELECT count(*)::int AS n FROM automation_runs')).toBe(0);
+    expect(await count('SELECT count(*)::int AS n FROM automation_actions')).toBe(0);
+    await createUser(ctx.pool, 'ADMIN');
+    expect(await digest()).toMatchObject({ status: 'SUCCEEDED', actions: 1 });
+    expect(await digest()).toMatchObject({ status: 'SKIPPED', actions: 0 });
+  });
+
   it('waits for the configured time, then sends once per day to every admin', async () => {
     ctx.clock.now = local('2026-12-14T09:30'); // before 10:00
     expect((await runFlow(ctx.deps, 'DAILY_DIGEST', 'SCHEDULE')).actions).toBe(0);

@@ -107,7 +107,8 @@ async function dailyDigest(ctx: FlowContext, cfg: { sendAt: string }): Promise<F
   // The scheduler waits for the configured time; a manual run may send earlier. Once a day either way.
   if (ctx.trigger === 'SCHEDULE' && local.toFormat('HH:mm') < cfg.sendAt) return { actions: 0, summary: 'Not yet time' };
   const today = local.startOf('day');
-  if (!(await claim(ctx, 'DAILY_DIGEST', `digest:${today.toISODate()}`))) {
+  const subject = `digest:${today.toISODate()}`;
+  if (!(await claim(ctx, 'DAILY_DIGEST', subject))) {
     return { actions: 0, summary: `Digest for ${today.toISODate()} was already sent` };
   }
   const yesterday = today.minus({ days: 1 });
@@ -144,6 +145,14 @@ async function dailyDigest(ctx: FlowContext, cfg: { sendAt: string }): Promise<F
     .filter(Boolean)
     .join('\n');
   const admins = await notifyAdmins(ctx.c, { eventType: 'DAILY_DIGEST', title: `Daily digest · ${today.toFormat('d LLL yyyy')}`, body });
+  if (admins === 0) {
+    // Release this run's claim so the first admin can still receive today's digest.
+    await ctx.c.query(`DELETE FROM automation_actions WHERE flow_key = 'DAILY_DIGEST' AND subject_key = $1 AND run_id = $2`, [
+      subject,
+      ctx.runId,
+    ]);
+    return { actions: 0, summary: 'No active admins' };
+  }
   return { actions: admins, summary: `Digest sent to ${admins} admin${admins === 1 ? '' : 's'}` };
 }
 
