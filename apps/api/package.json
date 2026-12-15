@@ -14,7 +14,6 @@
     "db:reset": "tsx --conditions=source --env-file-if-exists=../../.env src/scripts/reset.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.20.0",
     "argon2": "^0.45.3",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",

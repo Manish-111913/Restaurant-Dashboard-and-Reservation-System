@@ -56,7 +56,7 @@ if (config.webhooks.enabled) webhooks.start();
 
 const scheduler = new AutomationScheduler({ ...deps, logger: logger.child({ component: 'automation' }) }, config.automation.tickMs);
 if (config.automation.enabled) scheduler.start();
-if (!config.ai.configured) logger.info('AI briefing disabled (no ANTHROPIC_API_KEY); the local forecast is always available');
+if (!config.ai.configured) logger.info('AI briefing disabled (no GEMINI_API_KEY); the local forecast is always available');
 
 let shuttingDown = false;
 async function shutdown(signal: string) {

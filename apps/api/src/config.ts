@@ -62,9 +62,8 @@ const envSchema = z.object({
     .transform((v) => v === 'true'),
   AUTOMATION_TICK_MS: z.coerce.number().int().min(5000).default(60_000),
   // Optional AI briefing. Without a credential the forecast still works fully (local model).
-  ANTHROPIC_API_KEY: z.string().optional(),
-  ANTHROPIC_AUTH_TOKEN: z.string().optional(),
-  AI_MODEL: z.string().default('claude-opus-5-5'),
+  GEMINI_API_KEY: z.string().trim().optional(),
+  AI_MODEL: z.string().default('gemini-3.1-flash-lite'),
   // First-run setup code for creating the first admin. If unset, a random one is generated per process and logged.
   SETUP_CODE: z.string().trim().optional(),
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(30),
@@ -124,7 +123,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     outbox: { enabled: c.OUTBOX_WORKER_ENABLED, pollMs: c.OUTBOX_POLL_MS, leaseMs: c.OUTBOX_LEASE_MS },
     webhooks: { enabled: c.WEBHOOK_WORKER_ENABLED, timeoutMs: c.WEBHOOK_TIMEOUT_MS },
     automation: { enabled: c.AUTOMATION_ENABLED, tickMs: c.AUTOMATION_TICK_MS },
-    ai: { configured: Boolean(c.ANTHROPIC_API_KEY || c.ANTHROPIC_AUTH_TOKEN), model: c.AI_MODEL },
+    ai: { configured: Boolean(c.GEMINI_API_KEY), apiKey: c.GEMINI_API_KEY, model: c.AI_MODEL },
     authRateLimitMax: c.AUTH_RATE_LIMIT_MAX,
     setupCode: c.SETUP_CODE || generateSetupCode(),
     logLevel: c.LOG_LEVEL,

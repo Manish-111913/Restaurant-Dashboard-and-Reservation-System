@@ -461,7 +461,7 @@ Added after v1, at the owner's request. Each option below was the one the owner 
    - an on-books floor, plus walk-ins;
    - a capacity model of tables × turns;
    - load levels, with the high-load threshold taken from the automation config.
-8. Claude briefing (optional), only when `ANTHROPIC_API_KEY` is set:
+8. Gemini briefing (optional), only when `GEMINI_API_KEY` is set:
    - receives aggregated numbers only;
    - responses are cached by input hash;
    - refusals and API errors map to clear 4xx/5xx responses.

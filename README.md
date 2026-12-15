@@ -11,7 +11,7 @@ The app starts **empty**. There are no built-in accounts and no sample records: 
 Also included:
 
 - **Live floor plan:** every table drawn with its chairs and coloured by status, beside today's reservations.
-- **Next-week load forecast:** an explainable model built from the restaurant's own history, with an optional AI briefing written by Claude.
+- **Next-week load forecast:** an explainable model built from the restaurant's own history, with an optional AI briefing written by Gemini.
 - **Four automation flows:** guest reminder, daily digest, high-load alert and unpaid-bill alert.
 - **Signed webhooks:** reservation, bill and forecast events, delivered through a retrying outbox.
 
@@ -358,18 +358,11 @@ How runs work:
 
 **Optional AI briefing:**
 
-- **What it does:** with an Anthropic API key set, the Insights page asks Claude (`claude-opus-5-5`) to turn the forecast into a short staffing and prep briefing.
-- **What is sent:** only the aggregated forecast JSON. Briefings are cached by input, so an unchanged forecast is not sent again.
-- **Without a key:** the card says the feature is off, and everything else works.
+- **What it does:** with a Gemini API key set, the Insights page asks Gemini (`gemini-3.1-flash-lite`) to turn the forecast into a short staffing and prep briefing.
+- **What is sent:** only the aggregated forecast JSON. Opening Insights reuses the saved briefing for the same forecast and model. Selecting Regenerate sends a new request.
+- Without a key, the weekly briefing stays hidden. Forecasts, alerts and recommendations still work.
 
-To enable it:
-
-```bash
-# put ANTHROPIC_API_KEY=... in .env (or your shell) before docker compose up
-ant auth login   # or set ANTHROPIC_API_KEY
-```
-
-The server reads `ANTHROPIC_API_KEY` from its environment. If you use Claude Code and it warns that its own `/login` is expiring or has ended, run `/login` there first.
+On Render, add `GEMINI_API_KEY` to the web service environment and redeploy. For Docker Compose, put it in the local `.env` file before starting the app. Keep the key server-side. The default model is `gemini-3.1-flash-lite`. Remove any previous `AI_MODEL` override or set it to a Gemini model ID.
 
 The briefing is covered by tests with a fake model. No live call was made while building this version, because no key was configured.
 
@@ -442,7 +435,7 @@ All variables are checked at startup; an invalid value stops the process with a 
 | `WEBHOOK_WORKER_ENABLED` / `WEBHOOK_TIMEOUT_MS`                | `true` / `5000`                              | Webhook delivery worker; timeout must be shorter than `OUTBOX_LEASE_MS`   |
 | `DEMO_WEBHOOK_URL`                                             | unset (Compose: the inspector container)     | Used only with the sample dataset: registers an endpoint for every event  |
 | `AUTOMATION_ENABLED` / `AUTOMATION_TICK_MS`                    | `true` / `60000`                             | Automation scheduler and how often it checks                              |
-| `ANTHROPIC_API_KEY` / `AI_MODEL`                               | empty / `claude-opus-5-5`                    | Optional AI briefing on the Insights page; empty turns it off             |
+| `GEMINI_API_KEY` / `AI_MODEL`                               | empty / `gemini-3.1-flash-lite`                    | Optional AI briefing on the Insights page; empty turns it off             |
 | `PORT`, `LOG_LEVEL`, `NODE_ENV`                                | `8080`, `info`, `development`                | Runtime                                                                   |
 | `WEB_DIST_DIR`                                                 | unset (image: `/app/apps/web/dist`)          | If set, the API also serves the built UI                                  |
 | `MIGRATIONS_DIR`                                               | `<repo>/db/migrations`                       | Migration files location                                                  |

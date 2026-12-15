@@ -16,7 +16,7 @@ export interface AppDeps {
   logger: Logger;
   /** Server-controlled current time (D8 rule 8). Injectable for tests. */
   now: () => Date;
-  /** Optional AI briefing generator; tests inject a fake. Defaults to Claude when configured. */
+  /** Optional AI briefing generator; tests inject a fake. Defaults to Gemini when configured. */
   briefing?: (input: import('./modules/insights/briefing.js').BriefingInput) => Promise<string>;
 }
 

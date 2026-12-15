@@ -21,8 +21,9 @@ x-app-env: &app-env
   RESTAURANT_CURRENCY: INR
   # The seed registers this webhook endpoint (the request inspector below) for every event.
   DEMO_WEBHOOK_URL: http://webhooks:8080/5af7f0a8-7ab1-4d2e-9c3a-5e1f00d1ab1e
-  # Optional: enables the Claude-written briefing on the Insights page. Never commit a key.
-  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  # Optional: enables the Gemini-written briefing on the Insights page. Never commit a key.
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  AI_MODEL: ${AI_MODEL:-gemini-3.1-flash-lite}
   # Login/register/refresh attempts per 15 min per IP. Raise only for long E2E runs.
   AUTH_RATE_LIMIT_MAX: ${AUTH_RATE_LIMIT_MAX:-30}
   # First run: create the first admin at /setup with this code. Empty = a random code is printed in the app log.

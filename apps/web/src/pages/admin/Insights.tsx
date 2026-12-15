@@ -2,25 +2,10 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bar, BarChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis, Area, AreaChart } from 'recharts';
-import { api, ApiError } from '@/lib/api';
+import { api } from '@/lib/api';
 import { formatDayShort, formatMoney, formatMoneyShort } from '@/lib/format';
 import type { Forecast, ForecastResponse, ForecastSlot, LoadLevel } from '@/lib/types';
-import {
-  Alert,
-  Badge,
-  Button,
-  Card,
-  CardHeader,
-  ErrorAlert,
-  KpiCard,
-  Loading,
-  Meter,
-  PageHeader,
-  Table,
-  Td,
-  Tabs,
-  cn,
-} from '@/components/ui';
+import { Badge, Button, Card, CardHeader, ErrorAlert, KpiCard, Loading, Meter, PageHeader, Table, Td, Tabs, cn } from '@/components/ui';
 import {
   IconAlert,
   IconBolt,
@@ -50,6 +35,7 @@ export function InsightsPage() {
   if (q.error) return <ErrorAlert error={q.error} />;
   const { forecast: f, ai } = q.data!;
   const trendPct = f.trend.rawRatio === null ? null : (f.trend.rawRatio - 1) * 100;
+  const hasDemand = f.slots.some((s) => s.expectedParties > 0);
   const peak = [...f.slots].sort((a, b) => b.utilizationPercent - a.utilizationPercent)[0];
 
   return (
@@ -94,12 +80,14 @@ export function InsightsPage() {
         />
       </div>
 
+      {ai.enabled && <BriefingCard briefing={ai.briefing} />}
+
       <div className="grid gap-6 xl:grid-cols-3 xl:items-start">
         <Card className="xl:col-span-2">
           <LoadChart f={f} />
         </Card>
         <Card>
-          <CardHeader title="Recommendations" description="Rule-based, from the forecast above" />
+          <CardHeader title="Recommendations" />
           <ul className="scroll-thin space-y-3 px-5 pb-5 xl:max-h-[352px] xl:overflow-y-auto">
             {f.recommendations.map((r, i) => (
               <li key={i} className="flex gap-3 rounded-xl border border-slate-100 p-3">
@@ -136,42 +124,48 @@ export function InsightsPage() {
       <Card>
         <CardHeader
           title="Service grid"
-          description="Expected parties against table capacity for each service. Click-free: every cell carries its number and level."
+          description="Expected table use by service"
           action={
-            <ul className="flex flex-wrap gap-2 text-xs" aria-label="Load levels">
-              {(Object.keys(LEVEL) as LoadLevel[]).map((l) => (
-                <li key={l} className={cn('rounded-md border px-2 py-0.5', LEVEL[l].cell)}>
-                  {LEVEL[l].label}
-                </li>
-              ))}
-            </ul>
+            hasDemand && (
+              <ul className="flex flex-wrap gap-2 text-xs" aria-label="Load levels">
+                {(Object.keys(LEVEL) as LoadLevel[]).map((l) => (
+                  <li key={l} className={cn('rounded-md border px-2 py-0.5', LEVEL[l].cell)}>
+                    {LEVEL[l].label}
+                  </li>
+                ))}
+              </ul>
+            )
           }
         />
         <div className="overflow-x-auto px-5 pb-5">
-          <table className="w-full min-w-[720px] border-separate border-spacing-1.5 text-sm">
-            <thead>
-              <tr>
-                <th className="w-20" />
-                {f.days.map((d) => (
-                  <th key={d.date} className="text-center text-xs font-semibold text-slate-500">
-                    {formatDayShort(d.date)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {(['LUNCH', 'DINNER'] as const).map((shift) => (
-                <tr key={shift}>
-                  <th className="pr-2 text-left text-xs font-semibold text-slate-500">{shift === 'LUNCH' ? 'Lunch' : 'Dinner'}</th>
-                  {f.days.map((d) => {
-                    const s = f.slots.find((x) => x.date === d.date && x.shift === shift);
-                    return <td key={d.date}>{s ? <GridCell s={s} /> : null}</td>;
-                  })}
+          {!hasDemand ? (
+            <p className="text-sm text-slate-600">No demand projected yet. This grid fills in as bookings and sales come in.</p>
+          ) : (
+            <table className="w-full min-w-[720px] border-separate border-spacing-1.5 text-sm">
+              <thead>
+                <tr>
+                  <th className="w-20" />
+                  {f.days.map((d) => (
+                    <th key={d.date} className="text-center text-xs font-semibold text-slate-500">
+                      {formatDayShort(d.date)}
+                    </th>
+                  ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          {peak && (
+              </thead>
+              <tbody>
+                {(['LUNCH', 'DINNER'] as const).map((shift) => (
+                  <tr key={shift}>
+                    <th className="pr-2 text-left text-xs font-semibold text-slate-500">{shift === 'LUNCH' ? 'Lunch' : 'Dinner'}</th>
+                    {f.days.map((d) => {
+                      const s = f.slots.find((x) => x.date === d.date && x.shift === shift);
+                      return <td key={d.date}>{s ? <GridCell s={s} /> : null}</td>;
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {peak && peak.utilizationPercent > 0 && (
             <p className="mt-3 text-sm text-slate-600">
               Busiest:{' '}
               <strong>
@@ -183,8 +177,7 @@ export function InsightsPage() {
         </div>
       </Card>
 
-      <div className="grid gap-6 xl:grid-cols-3">
-        <BriefingCard enabled={ai.enabled} model={ai.model} initial={ai.briefing} />
+      {f.topItems.length > 0 && (
         <Card>
           <CardHeader title="Kitchen prep list" description="Expected portions next week, from the last 28 days' item mix" />
           <ul className="space-y-3 px-5 pb-5">
@@ -197,11 +190,12 @@ export function InsightsPage() {
                 <Meter value={it.expectedQuantity} max={f.topItems[0]?.expectedQuantity ?? 1} label={`${it.name} expected portions`} />
               </li>
             ))}
-            {f.topItems.length === 0 && <p className="text-sm text-slate-500">No paid bills in the last 28 days yet.</p>}
           </ul>
         </Card>
-        <Card>
-          <CardHeader title="How the forecast works" description="Local model, no external service" />
+      )}
+      <Card>
+        <details>
+          <summary className="cursor-pointer px-5 py-4 text-sm font-semibold text-slate-700">How the forecast works</summary>
           <ul className="space-y-2 px-5 pb-5 text-sm text-slate-600">
             {f.method.map((m) => (
               <li key={m} className="flex gap-2">
@@ -215,13 +209,13 @@ export function InsightsPage() {
               {f.turns.DINNER} dinner turns.
             </li>
           </ul>
-          <div className="border-t border-slate-100 px-5 py-3 text-sm">
-            <Link to="/admin/settings/automations" className="inline-flex items-center gap-1.5 font-medium text-brand-700 hover:underline">
-              <IconBolt className="h-4 w-4" /> High-load alert settings
-            </Link>
-          </div>
-        </Card>
-      </div>
+        </details>
+        <div className="border-t border-slate-100 px-5 py-3 text-sm">
+          <Link to="/admin/settings/automations" className="inline-flex items-center gap-1.5 font-medium text-brand-700 hover:underline">
+            <IconBolt className="h-4 w-4" /> High-load alert settings
+          </Link>
+        </div>
+      </Card>
     </div>
   );
 }
@@ -380,56 +374,52 @@ function LoadChart({ f }: { f: Forecast }) {
   );
 }
 
-function BriefingCard({ enabled, model, initial }: { enabled: boolean; model: string; initial: ForecastResponse['ai']['briefing'] }) {
+function BriefingCard({ briefing }: { briefing: ForecastResponse['ai']['briefing'] }) {
   const qc = useQueryClient();
-  const [briefing, setBriefing] = useState(initial);
   const gen = useMutation({
-    mutationFn: () => api<{ briefing: NonNullable<typeof initial> }>('/admin/forecast/briefing', { method: 'POST' }),
-    onSuccess: (r) => {
-      setBriefing(r.briefing);
-      qc.invalidateQueries({ queryKey: ['forecast'] });
-    },
+    mutationFn: () => api<{ briefing: NonNullable<typeof briefing> }>('/admin/forecast/briefing', { method: 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['forecast'] }),
   });
   return (
     <Card className="overflow-hidden">
-      <div className="flex items-start justify-between gap-3 bg-gradient-to-br from-brand-700 to-brand-900 px-5 py-4 text-white">
+      <div className="flex flex-wrap items-center justify-between gap-4 bg-gradient-to-br from-brand-700 to-brand-900 px-5 py-4 text-white">
         <div>
-          <p className="flex items-center gap-2 text-[15px] font-semibold">
-            <IconSparkles className="h-5 w-5" /> AI manager briefing
-          </p>
-          <p className="mt-0.5 text-xs text-white/75">Claude turns the numbers into a short staffing and prep plan.</p>
+          <h2 className="flex items-center gap-2 font-semibold">
+            <IconSparkles className="h-5 w-5" /> Weekly briefing
+          </h2>
+          <p className="mt-1 text-sm text-white/90">Gemini suggests staffing, kitchen prep and ways to fill quieter shifts.</p>
         </div>
-        <Badge tone={enabled ? 'green' : 'slate'}>{enabled ? 'On' : 'Off'}</Badge>
+        <Button variant="accent" onClick={() => gen.mutate()} loading={gen.isPending}>
+          {briefing ? 'Regenerate' : 'Generate briefing'}
+        </Button>
       </div>
-      <div className="space-y-3 p-5 text-sm">
-        {!enabled ? (
-          <Alert tone="blue" title="Optional and off">
-            Set <code className="rounded bg-white px-1">ANTHROPIC_API_KEY</code> on the server to enable it. The forecast, alerts and
-            recommendations above work without it.
-          </Alert>
-        ) : briefing ? (
-          <>
-            <div className="whitespace-pre-line rounded-xl bg-slate-50 p-4 leading-relaxed text-slate-700">{briefing.content}</div>
-            <p className="text-xs text-slate-500">
-              {briefing.cached ? 'Saved briefing for this exact forecast' : 'Generated just now'} · {briefing.model}
-            </p>
-          </>
-        ) : (
-          <p className="text-slate-600">Generate a briefing for this forecast. It is saved, so the same forecast is not sent twice.</p>
-        )}
-        {gen.error && (
-          <ErrorAlert error={gen.error instanceof ApiError ? gen.error : new ApiError(500, 'AI_ERROR', 'The briefing failed.', null)} />
-        )}
-        {enabled && (
-          <Button variant={briefing ? 'outline' : 'accent'} onClick={() => gen.mutate()} loading={gen.isPending}>
-            <IconSparkles className="h-4 w-4" /> {briefing ? 'Regenerate' : 'Generate briefing'}
-          </Button>
-        )}
-        <p className="text-xs text-slate-500">
-          Privacy: only aggregated counts, percentages, sales totals and item names are sent ({model}). Never guest names or contact
-          details.
+      {gen.error && (
+        <div className="p-4">
+          <ErrorAlert error={gen.error} />
+        </div>
+      )}
+      {briefing && (
+        <div className="space-y-2 px-5 py-4 text-sm leading-relaxed text-slate-700">
+          {briefing.content.split('\n').map((line, i) => {
+            const label = line.trim().replace(/[*#:]/g, '').trim();
+            if (!label) return null;
+            return /^(Priorities|Staffing|Kitchen prep|Quiet shifts)$/i.test(label) ? (
+              <h3 key={i} className="pt-2 font-semibold text-brand-800 first:pt-0">
+                {label}
+              </h3>
+            ) : (
+              <p key={i}>{line}</p>
+            );
+          })}
+        </div>
+      )}
+      <details className="px-5 py-3 text-xs text-slate-500">
+        <summary className="cursor-pointer">What does Gemini receive?</summary>
+        <p className="mt-2">
+          Only forecast summaries, sales totals and menu items are shared when you generate a briefing. Guest names and contact details stay
+          private.
         </p>
-      </div>
+      </details>
     </Card>
   );
 }

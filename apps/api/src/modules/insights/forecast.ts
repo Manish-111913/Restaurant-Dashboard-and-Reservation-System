@@ -365,7 +365,15 @@ export function recommend(f: {
       detail: `Forecast ${top.utilizationPercent}% of capacity (${top.expectedParties} parties). Below the ${f.thresholdPercent}% alert threshold.`,
     });
   }
-  const quietLunches = f.slots.filter((s) => s.shift === 'LUNCH' && s.level === 'QUIET');
+  const hasDemand = f.slots.some((s) => s.expectedParties > 0);
+  if (!hasDemand) {
+    out.push({
+      severity: 'info',
+      title: 'No demand projected yet',
+      detail: 'Record bookings and walk-ins, then close paid bills with menu items to improve the forecast and kitchen prep estimates.',
+    });
+  }
+  const quietLunches = f.slots.filter((s) => hasDemand && s.shift === 'LUNCH' && s.level === 'QUIET');
   if (quietLunches.length >= 2) {
     out.push({
       severity: 'info',

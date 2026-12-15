@@ -12,5 +12,4 @@ process.env.APP_ORIGIN = 'http://localhost:5173';
 process.env.WEBHOOK_WORKER_ENABLED = 'false';
 process.env.AUTOMATION_ENABLED = 'false';
 // Tests never call a real AI provider; a fake briefing generator is injected where needed.
-delete process.env.ANTHROPIC_API_KEY;
-delete process.env.ANTHROPIC_AUTH_TOKEN;
+delete process.env.GEMINI_API_KEY;

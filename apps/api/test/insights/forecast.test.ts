@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { DateTime } from 'luxon';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bearer, loginAs, makeTestApp } from '../helpers/app.js';
 import { createUser, insertReservation, local, standardFixture, TZ } from '../helpers/fixtures.js';
 import { levelFor, turnsFor } from '../../src/modules/insights/forecast.js';
@@ -80,6 +80,13 @@ describe('forecast model', () => {
     expect(turnsFor(settings)).toEqual({ LUNCH: 2, DINNER: 3 });
     expect(turnsFor({ ...settings, defaultDurationMinutes: 90 })).toEqual({ LUNCH: 2, DINNER: 4 });
     expect([levelFor(10, 80), levelFor(30, 80), levelFor(60, 80), levelFor(80, 80)]).toEqual(['QUIET', 'NORMAL', 'BUSY', 'HIGH']);
+  });
+
+  it('avoids advising a lighter roster when there is no demand history or booking', async () => {
+    const fc = await getForecast();
+    expect(fc.totals.expectedParties).toBe(0);
+    expect(fc.recommendations[0].title).toBe('No demand projected yet');
+    expect(JSON.stringify(fc.recommendations)).not.toContain('lighter roster');
   });
 
   it('forecasts the weekday baseline with a flat trend, deterministically', async () => {
@@ -166,6 +173,36 @@ describe('forecast model', () => {
 });
 
 describe('AI briefing', () => {
+  it('calls Gemini server-side, saves only the final answer and handles quota errors', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    vi.stubEnv('GEMINI_API_KEY', 'test-key');
+    vi.stubEnv('AI_MODEL', 'gemini-3.1-flash-lite');
+    const gemini = makeTestApp(ctx.clock.now);
+    try {
+      const auth = bearer(await loginAs(gemini.app, f.admin.email));
+      const generate = () => request(gemini.app).post('/api/admin/forecast/briefing').set(auth);
+      const parts = [{ thought: true, text: 'hidden' }, { text: 'Watch Friday dinner.' }];
+      fetchMock.mockResolvedValueOnce(Response.json({ candidates: [{ finishReason: 'STOP', content: { parts } }] }));
+      const result = await generate().expect(201);
+      expect(result.body.briefing).toMatchObject({ model: 'gemini-3.1-flash-lite', content: 'Watch Friday dinner.' });
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent',
+        expect.objectContaining({ headers: expect.objectContaining({ 'x-goog-api-key': 'test-key' }) }),
+      );
+      fetchMock.mockResolvedValueOnce(new Response('private provider details', { status: 429 }));
+      const error = await generate().expect(503);
+      expect(error.body.error.code).toBe('AI_BUSY');
+      expect(error.text).not.toContain('private provider details');
+      const saved = await request(gemini.app).get('/api/admin/forecast').set(auth).expect(200);
+      expect(saved.body.ai.briefing.content).toBe('Watch Friday dinner.');
+      expect(saved.text).not.toContain('test-key');
+    } finally {
+      fetchMock.mockRestore();
+      vi.unstubAllEnvs();
+      await gemini.close();
+    }
+  });
+
   it('reports that AI is off without a credential, while the forecast still works', async () => {
     const token = await loginAs(plain.app, f.admin.email);
     const fc = await request(plain.app).get('/api/admin/forecast').set(bearer(token));
