@@ -146,7 +146,7 @@ export function FloorPlanPage() {
               return (
                 <section key={a} aria-label={a}>
                   <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">{a}</h2>
-                  <div className="grid grid-flow-row-dense grid-cols-[repeat(auto-fill,minmax(112px,1fr))] items-center gap-x-3 gap-y-6 rounded-2xl border border-slate-100 bg-slate-50 bg-[radial-gradient(#e2e8f0_1px,transparent_1px)] p-3 [background-size:18px_18px] sm:gap-x-4 sm:p-5">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-6 rounded-2xl border border-slate-100 bg-slate-50 bg-[radial-gradient(#e2e8f0_1px,transparent_1px)] p-3 [background-size:18px_18px] sm:gap-x-4 sm:p-5">
                     {inArea.map((t) => (
                       <TableShape key={t.id} t={t} tz={tz} highlighted={highlightId === t.id} onClick={() => setSelectedId(t.id)} />
                     ))}
@@ -277,13 +277,14 @@ function TableShape({ t, tz, highlighted, onClick }: { t: FloorTable; tz: string
   const s = STATUS[t.status];
   const c = chairLayout(t.capacity);
   const round = t.capacity <= 2;
-  const wide = t.capacity >= 5;
+  // Each extra chair on the longer edge needs 28px plus a 12px gap.
+  const topWidth = round ? 84 : 88 + (c.top - 1) * 40;
   const booking = t.current ?? t.next;
   const guest = booking?.guestName.split(' ')[0];
   const when = t.current ? `until ${formatTime(t.current.endsAt, tz)}` : t.next ? `at ${formatTime(t.next.startsAt, tz)}` : null;
   const info = t.current ? `${t.current.guestName}, ${when}` : t.next ? `next: ${t.next.guestName} ${when}` : 'free';
   const row = (n: number) => (
-    <div className="flex h-2.5 justify-center gap-3">
+    <div className="flex h-2.5 w-full justify-center gap-[min(3%,12px)] px-3.5">
       {Array.from({ length: n }, (_, i) => (
         <span key={i} className="h-2.5 w-7 rounded-md border border-slate-300 bg-slate-200" />
       ))}
@@ -298,28 +299,29 @@ function TableShape({ t, tz, highlighted, onClick }: { t: FloorTable; tz: string
   );
 
   return (
-    <div className={cn('flex justify-center', wide && 'col-span-2')}>
+    <div className="max-w-full min-w-0" style={{ width: topWidth + 40 }}>
       <button
         type="button"
         onClick={onClick}
         aria-label={`Table ${t.name}, ${s.label}, seats ${t.capacity}, ${info}`}
         className={cn(
-          'group flex flex-col items-center gap-1 rounded-2xl p-1.5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
+          'group flex w-full flex-col items-center gap-1 rounded-2xl p-1.5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
           highlighted && 'bg-brand-100/60 ring-2 ring-brand-400',
         )}
       >
         {row(c.top)}
-        <div className="flex items-center gap-1">
+        <div className="flex w-full items-center gap-1">
           {side(c.left)}
           <div
             className={cn(
               'flex flex-col items-center justify-center gap-1 border-2 border-b-4 border-slate-200 px-2 text-center shadow-sm transition-transform group-hover:-translate-y-0.5',
               s.top,
               s.stripe,
-              round ? 'h-[84px] w-[84px] rounded-full' : wide ? 'h-[88px] w-44 rounded-xl sm:w-52' : 'h-[88px] w-[88px] rounded-xl',
+              'min-w-0 flex-1',
+              round ? 'h-[84px] rounded-full' : 'h-[88px] rounded-xl',
             )}
           >
-            <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums', s.pill)}>{t.name}</span>
+            <span className={cn('max-w-full truncate rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums', s.pill)}>{t.name}</span>
             {guest ? (
               <span className="max-w-full leading-tight">
                 <span className="block truncate text-xs font-semibold text-slate-800">{t.current ? guest : `Next: ${guest}`}</span>
