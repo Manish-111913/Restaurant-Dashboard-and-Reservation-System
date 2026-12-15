@@ -67,6 +67,27 @@ const slot = (fc: { slots: Array<{ date: string; shift: string }> }, date: strin
   fc.slots.find((s) => s.date === date && s.shift === shift) as Record<string, unknown>;
 
 describe('forecast model', () => {
+  it('includes paid walk-ins without any reservations and reports sales without guest data', async () => {
+    ctx.clock.now = local('2026-12-11T20:00');
+    const created = await request(ctx.app)
+      .post('/api/admin/bills')
+      .set(bearer(admin))
+      .send({ tableId: f.t4, items: [{ name: 'Rice', quantity: 2, unitPrice: '120.00' }] })
+      .expect(201);
+    await request(ctx.app).post(`/api/admin/bills/${created.body.bill.id}/pay`).set(bearer(admin)).send({}).expect(200);
+    ctx.clock.now = local('2026-12-14T12:00');
+    const fc = await getForecast();
+    expect(slot(fc, '2026-12-18', 'DINNER')).toMatchObject({ expectedWalkIns: 1, expectedNetSales: '240.00' });
+    const result = await request(ctx.app).get('/api/admin/intelligence').set(bearer(admin)).expect(200);
+    expect(result.body.panels).toHaveLength(7);
+    expect(result.text).toContain('Rice');
+    expect(result.text).not.toContain(f.alice.email);
+    const customer = bearer(await loginAs(ctx.app, f.alice.email));
+    await request(ctx.app).get('/api/admin/intelligence').set(customer).expect(403);
+    await request(ctx.app).post('/api/admin/copilot').set(customer).send({ question: 'What sold?' }).expect(403);
+    await request(ctx.app).post('/api/admin/copilot').set(bearer(admin)).send({ question: 'What sold?' }).expect(503);
+  });
+
   it('computes turns and load levels from settings and thresholds', () => {
     const settings = {
       openingTime: '12:00',

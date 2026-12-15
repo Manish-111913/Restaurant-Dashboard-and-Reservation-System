@@ -83,13 +83,17 @@ interface GeminiResponse {
 }
 
 export async function generateBriefing(input: BriefingInput, model: string, apiKey: string): Promise<string> {
+  return askGemini(SYSTEM, input, model, apiKey);
+}
+
+export async function askGemini(system: string, input: unknown, model: string, apiKey: string): Promise<string> {
   const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     redirect: 'error',
     signal: AbortSignal.timeout(30_000),
     body: JSON.stringify({
-      systemInstruction: { parts: [{ text: SYSTEM }] },
+      systemInstruction: { parts: [{ text: system }] },
       contents: [{ role: 'user', parts: [{ text: JSON.stringify(input) }] }],
       generationConfig: { maxOutputTokens: 4096 },
     }),

@@ -111,12 +111,13 @@ export async function computeForecast(
   const p = { zone, split: DINNER_STARTS_AT };
 
   // Sequential on purpose: `db` may be a single transaction client (the high-load alert runs inside one).
-  const [resRows, walkRows, checkRows, itemRows, counts, firstRow] = [
+  const [resRows, walkRows, checkRows, itemRows, counts] = [
     // Reservations by local date × shift × status, history window through the forecast window.
     await db.query<{ d: string; shift: Shift; status: string; n: number; covers: number }>(
       `SELECT to_char((r.starts_at AT TIME ZONE $3)::date, 'YYYY-MM-DD') AS d,
               CASE WHEN to_char(r.starts_at AT TIME ZONE $3, 'HH24:MI') < $4 THEN 'LUNCH' ELSE 'DINNER' END AS shift,
-              r.status, count(*)::int AS n, coalesce(sum(r.party_size), 0)::int AS covers
+              CASE WHEN r.no_show_at IS NOT NULL THEN 'NO_SHOW' ELSE r.status::text END AS status,
+              count(*)::int AS n, coalesce(sum(r.party_size), 0)::int AS covers
          FROM reservations r
         WHERE r.starts_at >= $1 AND r.starts_at < $2
         GROUP BY 1, 2, 3`,
@@ -152,9 +153,6 @@ export async function computeForecast(
       `SELECT (SELECT count(*)::int FROM dining_tables WHERE is_active) AS tables,
               (SELECT count(*)::int FROM users WHERE role = 'WAITER' AND is_active) AS waiters`,
     ),
-    await db.query<{ first: string | null }>(`SELECT to_char(min(starts_at) AT TIME ZONE $1, 'YYYY-MM-DD') AS first FROM reservations`, [
-      p.zone,
-    ]),
   ];
 
   // ---- Index the history ----
@@ -172,7 +170,8 @@ export async function computeForecast(
   const walkIns = new Map(walkRows.rows.map((r) => [key(r.d, r.shift), r.n]));
   const avgCheck: Record<Shift, number> = { LUNCH: 0, DINNER: 0 };
   for (const r of checkRows.rows) avgCheck[r.shift] = Number(r.avg ?? 0);
-  const firstData = firstRow.rows[0]?.first ?? today.toISODate()!;
+  // A walk-in-only restaurant can have sales long before its first reservation.
+  const firstData = [...resRows.rows, ...walkRows.rows].reduce((first, row) => (row.d < first ? row.d : first), today.toISODate()!);
   const activeTables = counts.rows[0]?.tables ?? 0;
   const activeWaiters = counts.rows[0]?.waiters ?? 0;
   const turns = turnsFor(settings);

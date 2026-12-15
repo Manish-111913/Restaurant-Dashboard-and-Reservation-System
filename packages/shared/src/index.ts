@@ -298,3 +298,16 @@ export interface PublicConfig {
   maxPartySize: number;
   taxRatePercent: string;
 }
+export interface IntelligencePanel {
+  key: string;
+  title: string;
+  summary: string;
+  columns: string[];
+  rows: string[][];
+}
+
+export interface RestaurantIntelligence {
+  asOf: string;
+  panels: IntelligencePanel[];
+  alerts: string[];
+}

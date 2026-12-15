@@ -356,7 +356,23 @@ How runs work:
 6. **Waiters needed:** one waiter per 4 tables seated at the same time.
 7. **Outputs:** expected guests and sales, a confidence level, rule-based recommendations and a kitchen prep list from the last 28 days' dish mix.
 
-**Optional AI briefing:**
+**Insights and restaurant performance**
+
+Open **Admin → Insights → Reports** (shown as **Reports & Copilot** when Gemini is enabled). Today and yesterday appear separately from the two consecutive 28-day periods. All dates use restaurant time.
+
+- Revenue breaks the change in paid subtotals into bill volume at the previous average and the remaining change in average spend. Weekdays compares each completed day with the same day one week earlier.
+- Menu shows quantities, sales share, changes in portions, and dishes paired on at least two paid bills. These are sales figures. Calculating profit would require cost data.
+- Staff uses assignments effective at reservation start time. Tables measures seat fill for checked-in parties and duration for completed visits. Neither measures employee performance.
+- Guests groups booking accounts by frequency of checked-in or paid visits. Attendance counts explicitly recorded no-shows and arrivals. Missing outcomes are excluded from the miss rate.
+- Review flags use fixed thresholds. For example, a 20% sales drop with at least ten prior paid bills or a rise of ten percentage points in cancellations with at least ten bookings per period warrants a closer look.
+
+The seven-day forecast starts tomorrow and uses completed days for history. Same-day sales appear in Revenue before they enter the baseline. A confirmed booking inside the forecast window updates the booked count on **Recalculate**. A blank forecast means there is insufficient evidence. Adding an API key does not create sales or reservations.
+
+**Optional Gemini features**
+
+The admin-only copilot sends your question, forecast, review flags and up to 20 rows per summary to Gemini. Staff names are replaced by row numbers. Keep personal data out of questions and menu or table labels. Gemini has no database credentials or SQL execution access. Check generated answers against the reports. The daily briefing shortcut runs on demand. The scheduled digest still uses local calculations.
+
+The weekly briefing works separately.
 
 - **What it does:** with a Gemini API key set, the Insights page asks Gemini (`gemini-3.1-flash-lite`) to turn the forecast into a short staffing and prep briefing.
 - **What is sent:** only the aggregated forecast JSON. Opening Insights reuses the saved briefing for the same forecast and model. Selecting Regenerate sends a new request.
@@ -364,7 +380,7 @@ How runs work:
 
 On Render, add `GEMINI_API_KEY` to the web service environment and redeploy. For Docker Compose, put it in the local `.env` file before starting the app. Keep the key server-side. The default model is `gemini-3.1-flash-lite`. Remove any previous `AI_MODEL` override or set it to a Gemini model ID.
 
-The briefing is covered by tests with a fake model. No live call was made while building this version, because no key was configured.
+Automated tests use a fake model. To verify the live connection, sign in as an administrator and generate a briefing.
 
 ## 13. Architecture
 
